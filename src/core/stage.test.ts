@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   getDropPlacement,
   getOffstageQueuePosition,
+  moveDancers,
   OFFSTAGE_DANCER_RADIUS_FEET,
   OFFSTAGE_QUEUE_SPACING_FEET,
   positionToSvgPoint,
@@ -84,5 +85,107 @@ describe('offstage queues', () => {
   it('maps the dancer-facing sides to opposite screen edges', () => {
     expect(getOffstageQueuePosition('stageRight', 0, bounds).x).toBeLessThan(-20)
     expect(getOffstageQueuePosition('stageLeft', 0, bounds).x).toBeGreaterThan(20)
+  })
+})
+
+describe('moveDancers', () => {
+  const initialPlacements = {
+    a: { kind: 'onstage' as const, position: { x: 0, y: 0 } },
+    b: { kind: 'onstage' as const, position: { x: 2, y: 0 } },
+    c: { kind: 'onstage' as const, position: { x: 8, y: 0 } },
+  }
+  const startPositions = {
+    a: { x: 0, y: 0 },
+    b: { x: 2, y: 0 },
+    c: { x: 8, y: 0 },
+  }
+
+  it('moves each requested dancer by the same feet delta and leaves others alone', () => {
+    const result = moveDancers({
+      placements: initialPlacements,
+      startPositions,
+      dancerIds: ['a', 'b'],
+      delta: { x: 3, y: -2 },
+      dropPosition: { x: 3, y: -2 },
+      bounds,
+    })
+
+    expect(result?.a).toEqual({ kind: 'onstage', position: { x: 3, y: -2 } })
+    expect(result?.b).toEqual({ kind: 'onstage', position: { x: 5, y: -2 } })
+    expect(result?.c).toEqual(initialPlacements.c)
+  })
+
+  it('uses the same stage-edge rule for a single dancer', () => {
+    const result = moveDancers({
+      placements: initialPlacements,
+      startPositions: { ...startPositions, a: { x: 15, y: 0 } },
+      dancerIds: ['a'],
+      delta: { x: 5, y: 0 },
+      dropPosition: { x: 20, y: 0 },
+      bounds,
+    })
+
+    expect(result?.a).toEqual({
+      kind: 'onstage',
+      position: { x: 20 - OFFSTAGE_DANCER_RADIUS_FEET, y: 0 },
+    })
+  })
+
+  it('shifts a group only as much as needed to fit its full circles onstage', () => {
+    const result = moveDancers({
+      placements: initialPlacements,
+      startPositions: { a: { x: 17, y: 0 }, b: { x: 19, y: 0 } },
+      dancerIds: ['a', 'b'],
+      delta: { x: 2, y: 0 },
+      dropPosition: { x: 19, y: 0 },
+      bounds,
+    })
+
+    const a = result?.a
+    const b = result?.b
+    expect(a?.kind).toBe('onstage')
+    expect(b?.kind).toBe('onstage')
+    if (a?.kind === 'onstage' && b?.kind === 'onstage') {
+      expect(a.position).toEqual({ x: 18 - OFFSTAGE_DANCER_RADIUS_FEET, y: 0 })
+      expect(b.position).toEqual({ x: 20 - OFFSTAGE_DANCER_RADIUS_FEET, y: 0 })
+      expect(b.position.x - a.position.x).toBe(2)
+    }
+  })
+
+  it('moves every selected dancer to the wing where the held dancer lands', () => {
+    const result = moveDancers({
+      placements: initialPlacements,
+      startPositions,
+      dancerIds: ['a', 'b'],
+      delta: { x: -22, y: 0 },
+      dropPosition: { x: -22, y: 0 },
+      bounds,
+    })
+
+    expect(result?.a).toEqual({ kind: 'offstage', side: 'stageRight' })
+    expect(result?.b).toEqual({ kind: 'offstage', side: 'stageRight' })
+    expect(result?.c).toEqual(initialPlacements.c)
+  })
+
+  it('rejects a group that cannot fit and a drop outside every area', () => {
+    const tooWide = moveDancers({
+      placements: initialPlacements,
+      startPositions: { a: { x: -20, y: 0 }, b: { x: 20, y: 0 } },
+      dancerIds: ['a', 'b'],
+      delta: { x: 0, y: 0 },
+      dropPosition: { x: 0, y: 0 },
+      bounds,
+    })
+    const invalidDrop = moveDancers({
+      placements: initialPlacements,
+      startPositions,
+      dancerIds: ['a', 'b'],
+      delta: { x: 0, y: -17 },
+      dropPosition: { x: 0, y: -17 },
+      bounds,
+    })
+
+    expect(tooWide).toBeUndefined()
+    expect(invalidDrop).toBeUndefined()
   })
 })

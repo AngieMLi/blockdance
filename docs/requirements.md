@@ -22,6 +22,7 @@ see which transitions will fail, without help from me.
 | R13 | Undo | The last 20 changes can be undone |
 | R14 | Groups | One formation can hold several shapes, such as a clump in front and a line behind, and each group moves as a unit |
 | R15 | Entrances and exits | A dancer can be offstage in any formation, waiting in the stage-left or stage-right wing to enter from or exit to, and playback shows them walking on or off |
+| R16 | Multi-select | Normal click selects one dancer; Shift-click toggles dancers; clicking empty space or pressing Escape clears the temporary selection. Dragging a selected dancer moves the selection together, sends it to one wing on a wing drop, or preserves its shape onstage with every full circle inside the stage. Invalid drops return everyone to their starting placement. |
 
 ## Quality targets
 

@@ -1,10 +1,10 @@
 import { useRef, useState } from 'react'
-import type { PointerEvent as ReactPointerEvent } from 'react'
+import type { KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent } from 'react'
 import type { Dancer, Formation, Placement, Position, Routine } from './core/model'
 import { DEFAULT_STAGE_DEPTH_FEET, DEFAULT_STAGE_WIDTH_FEET } from './core/model'
 import {
-  getDropPlacement,
   getOffstageQueuePosition,
+  moveDancers,
   OFFSTAGE_DANCER_RADIUS_FEET,
   positionToSvgPoint,
   svgPointToPosition,
@@ -40,17 +40,21 @@ const sampleRoutine: Routine = {
   formations: [sampleFormation],
 }
 
-type ActiveDrag = {
+type ActiveGesture = {
   dancerId: string
   pointerId: number
-  startingPlacement: Placement
+  startClientX: number
+  startClientY: number
+  startPointerPosition: Position
+  dancerIds: string[]
+  startPositions: Record<string, Position>
+  moved: boolean
+  shiftKey: boolean
 }
 
-type DragPreview = {
-  dancerId: string
-  position: Position
-}
+type DragPreview = Record<string, Position>
 
+const DRAG_THRESHOLD_PIXELS = 5
 const bounds = {
   widthFeet: DEFAULT_STAGE_WIDTH_FEET,
   depthFeet: DEFAULT_STAGE_DEPTH_FEET,
@@ -65,57 +69,153 @@ function placementPosition(placement: Placement, dancerId: string, formation: Fo
   return getOffstageQueuePosition(placement.side, Math.max(0, queueIndex), bounds)
 }
 
-function pointerPosition(event: ReactPointerEvent<SVGSVGElement>): Position | undefined {
-  const matrix = event.currentTarget.getScreenCTM()
+function pointerPosition(
+  svg: SVGSVGElement | null,
+  clientX: number,
+  clientY: number,
+): Position | undefined {
+  const matrix = svg?.getScreenCTM()
   if (!matrix) return undefined
-  const point = new DOMPoint(event.clientX, event.clientY).matrixTransform(matrix.inverse())
+  const point = new DOMPoint(clientX, clientY).matrixTransform(matrix.inverse())
   return svgPointToPosition(point.x, point.y)
 }
 
 export default function App() {
   const [routine, setRoutine] = useState(sampleRoutine)
+  const [selection, setSelection] = useState<Set<string>>(() => new Set())
   const [preview, setPreview] = useState<DragPreview>()
   const svgRef = useRef<SVGSVGElement>(null)
-  const activeDrag = useRef<ActiveDrag | undefined>(undefined)
+  const activeGesture = useRef<ActiveGesture | undefined>(undefined)
   const formation = routine.formations[0]
 
-  function startDrag(event: ReactPointerEvent<SVGCircleElement>, dancerId: string) {
+  function startGesture(event: ReactPointerEvent<SVGCircleElement>, dancerId: string) {
     event.preventDefault()
-    const startingPlacement = formation.placements[dancerId]
-    const position = placementPosition(startingPlacement, dancerId, formation)
-    activeDrag.current = { dancerId, pointerId: event.pointerId, startingPlacement }
+    const startPointerPosition = pointerPosition(svgRef.current, event.clientX, event.clientY)
+    if (!startPointerPosition) return
+
+    // A selected dancer carries the current selection; an unselected dancer moves alone.
+    const dancerIds = selection.has(dancerId) ? [...selection] : [dancerId]
+    const startPositions = Object.fromEntries(dancerIds.map((id) => {
+      const placement = formation.placements[id]
+      return [id, placementPosition(placement, id, formation)]
+    })) as Record<string, Position>
+
+    activeGesture.current = {
+      dancerId,
+      pointerId: event.pointerId,
+      startClientX: event.clientX,
+      startClientY: event.clientY,
+      startPointerPosition,
+      dancerIds,
+      startPositions,
+      moved: false,
+      shiftKey: event.shiftKey,
+    }
     svgRef.current?.setPointerCapture(event.pointerId)
-    setPreview({ dancerId, position })
   }
 
   function moveDrag(event: ReactPointerEvent<SVGSVGElement>) {
-    if (activeDrag.current?.pointerId !== event.pointerId) return
-    const position = pointerPosition(event)
-    if (position) setPreview({ dancerId: activeDrag.current.dancerId, position })
+    const gesture = activeGesture.current
+    if (!gesture || gesture.pointerId !== event.pointerId) return
+    if (!gesture.moved) {
+      const distance = Math.hypot(
+        event.clientX - gesture.startClientX,
+        event.clientY - gesture.startClientY,
+      )
+      if (distance < DRAG_THRESHOLD_PIXELS) return
+      gesture.moved = true
+    }
+
+    const position = pointerPosition(event.currentTarget, event.clientX, event.clientY)
+    if (!position) return
+    const delta = {
+      x: position.x - gesture.startPointerPosition.x,
+      y: position.y - gesture.startPointerPosition.y,
+    }
+    setPreview(Object.fromEntries(gesture.dancerIds.map((id) => {
+      const start = gesture.startPositions[id]
+      return [id, { x: start.x + delta.x, y: start.y + delta.y }]
+    })))
   }
 
   function finishDrag(event: ReactPointerEvent<SVGSVGElement>) {
-    const drag = activeDrag.current
-    if (!drag || drag.pointerId !== event.pointerId) return
+    const gesture = activeGesture.current
+    if (!gesture || gesture.pointerId !== event.pointerId) return
 
-    const position = pointerPosition(event)
-    const nextPlacement = position ? getDropPlacement(position, bounds) : undefined
-    if (nextPlacement) {
-      setRoutine((current) => ({
-        ...current,
-        formations: current.formations.map((item) => item.id === formation.id
-          ? { ...item, placements: { ...item.placements, [drag.dancerId]: nextPlacement } }
-          : item),
-      }))
+    if (!gesture.moved) {
+      setSelection((current) => {
+        if (!gesture.shiftKey) return new Set([gesture.dancerId])
+        const next = new Set(current)
+        if (next.has(gesture.dancerId)) next.delete(gesture.dancerId)
+        else next.add(gesture.dancerId)
+        return next
+      })
+    } else {
+      const position = pointerPosition(event.currentTarget, event.clientX, event.clientY)
+      if (position) {
+        const delta = {
+          x: position.x - gesture.startPointerPosition.x,
+          y: position.y - gesture.startPointerPosition.y,
+        }
+        const anchorStart = gesture.startPositions[gesture.dancerId]
+        const nextPlacements = moveDancers({
+          placements: formation.placements,
+          startPositions: gesture.startPositions,
+          dancerIds: gesture.dancerIds,
+          delta,
+          dropPosition: { x: anchorStart.x + delta.x, y: anchorStart.y + delta.y },
+          bounds,
+        })
+        if (nextPlacements) {
+          setRoutine((current) => ({
+            ...current,
+            formations: current.formations.map((item) => item.id === formation.id
+              ? { ...item, placements: nextPlacements }
+              : item),
+          }))
+        }
+      }
     }
-    activeDrag.current = undefined
+
+    activeGesture.current = undefined
     setPreview(undefined)
   }
 
-  function cancelDrag(event: ReactPointerEvent<SVGSVGElement>) {
-    if (activeDrag.current?.pointerId !== event.pointerId) return
-    activeDrag.current = undefined
+  function cancelGesture(event: ReactPointerEvent<SVGSVGElement>) {
+    if (activeGesture.current?.pointerId !== event.pointerId) return
+    activeGesture.current = undefined
     setPreview(undefined)
+  }
+
+  function clearSelectionOnEmptyPointer(event: ReactPointerEvent<SVGSVGElement>) {
+    const target = event.target
+    if (target instanceof Element && target.closest('[data-dancer-id]')) return
+    setSelection(new Set())
+  }
+
+  function handleStageKeyDown(event: ReactKeyboardEvent<SVGSVGElement>) {
+    if (event.key === 'Escape') {
+      activeGesture.current = undefined
+      setPreview(undefined)
+      setSelection(new Set())
+    }
+  }
+
+  function handleDancerKeyDown(event: ReactKeyboardEvent<SVGCircleElement>, dancerId: string) {
+    if (event.key === 'Escape') {
+      event.stopPropagation()
+      setSelection(new Set())
+      return
+    }
+    if (event.key !== 'Enter' && event.key !== ' ') return
+    event.preventDefault()
+    setSelection((current) => {
+      if (!event.shiftKey) return new Set([dancerId])
+      const next = new Set(current)
+      if (next.has(dancerId)) next.delete(dancerId)
+      else next.add(dancerId)
+      return next
+    })
   }
 
   return (
@@ -140,9 +240,11 @@ export default function App() {
             viewBox="-30 -25 60 50" // starting from (-30, -25), make visible area 60 wide and 50 tall => 60/50 = 6/5 aspect ratio
             role="application"
             aria-label="Dance stage with offstage waiting areas"
+            onPointerDown={clearSelectionOnEmptyPointer}
             onPointerMove={moveDrag}
             onPointerUp={finishDrag}
-            onPointerCancel={cancelDrag}
+            onPointerCancel={cancelGesture}
+            onKeyDown={handleStageKeyDown}
           >
             <rect x="-30" y="-25" width="60" height="50" className="canvas-background" />
             <rect x="-30" y="-15" width="10" height="30" className="offstage-zone" />
@@ -157,15 +259,19 @@ export default function App() {
             {routine.dancers.map((dancer) => {
               const placement = formation.placements[dancer.id]
               if (!placement) return null
-              const position = preview?.dancerId === dancer.id
-                ? preview.position
-                : placementPosition(placement, dancer.id, formation)
+              const position = preview?.[dancer.id]
+                ?? placementPosition(placement, dancer.id, formation)
               const point = positionToSvgPoint(position)
-              const isDragging = preview?.dancerId === dancer.id
+              const isDragging = preview?.[dancer.id] !== undefined
+              const isSelected = selection.has(dancer.id)
 
               return (
-                <g key={dancer.id} className={isDragging ? 'dancer is-dragging' : 'dancer'}>
+                <g
+                  key={dancer.id}
+                  className={`dancer${isDragging ? ' is-dragging' : ''}${isSelected ? ' is-selected' : ''}`}
+                >
                   <circle
+                    data-dancer-id={dancer.id}
                     cx={point.x}
                     cy={point.y}
                     r={OFFSTAGE_DANCER_RADIUS_FEET}
@@ -173,13 +279,8 @@ export default function App() {
                     aria-label={dancer.name}
                     role="button"
                     tabIndex={0}
-                    onPointerDown={(event) => startDrag(event, dancer.id)}
-                    onKeyDown={(event) => {
-                      if (event.key === 'Escape' && activeDrag.current?.dancerId === dancer.id) {
-                        activeDrag.current = undefined
-                        setPreview(undefined)
-                      }
-                    }}
+                    onPointerDown={(event) => startGesture(event, dancer.id)}
+                    onKeyDown={(event) => handleDancerKeyDown(event, dancer.id)}
                   />
                   <text x={point.x} y={point.y + 0.22} className="dancer-number">
                     {dancer.id.replace('dancer-', '')}

@@ -113,6 +113,7 @@ h1 {
 .dancer { cursor: grab; }
 .dancer circle { stroke: #fff; stroke-width: .12; vector-effect: non-scaling-stroke; }
 .dancer:hover circle { stroke: #25382c; stroke-width: 2; }
+.dancer.is-selected circle { stroke: #17231f; stroke-width: 3; }
 .dancer.is-dragging { cursor: grabbing; }
 .dancer.is-dragging circle { stroke: #17231f; stroke-width: 2.5; }
 .dancer-number {
