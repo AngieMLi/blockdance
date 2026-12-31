@@ -5,7 +5,7 @@ export type Position = {
   y: number
 }
 
-export type OffstageSide = 'left' | 'right' | 'back'
+export type OffstageSide = 'stageLeft' | 'stageRight'
 
 export type Placement =
   | { kind: 'onstage'; position: Position }

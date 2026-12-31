@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import { getDropPlacement, getOffstageQueuePosition, positionToSvgPoint, svgPointToPosition } from './stage'
+import {
+  getDropPlacement,
+  getOffstageQueuePosition,
+  OFFSTAGE_DANCER_RADIUS_FEET,
+  OFFSTAGE_QUEUE_SPACING_FEET,
+  positionToSvgPoint,
+  svgPointToPosition,
+} from './stage'
 
 const bounds = { widthFeet: 40, depthFeet: 30 }
 
@@ -29,9 +36,8 @@ describe('drop placement', () => {
   })
 
   it.each([
-    [{ x: -22, y: 0 }, { kind: 'offstage', side: 'left' }],
-    [{ x: 22, y: 0 }, { kind: 'offstage', side: 'right' }],
-    [{ x: 0, y: 17 }, { kind: 'offstage', side: 'back' }],
+    [{ x: -22, y: 0 }, { kind: 'offstage', side: 'stageRight' }],
+    [{ x: 22, y: 0 }, { kind: 'offstage', side: 'stageLeft' }],
   ] as const)('recognizes offstage area %j', (position, expected) => {
     expect(getDropPlacement(position, bounds)).toEqual(expected)
   })
@@ -43,16 +49,40 @@ describe('drop placement', () => {
 })
 
 describe('offstage queues', () => {
-  it('gives dancers on the same side distinct positions', () => {
-    const positions = Array.from({ length: 20 }, (_, index) =>
-      getOffstageQueuePosition('left', index, bounds),
-    )
-    expect(new Set(positions.map(({ x, y }) => `${x},${y}`)).size).toBe(20)
-  })
+  it.each(['stageLeft', 'stageRight'] as const)(
+    'fits 20 and 40 non-overlapping dancers in the %s wing',
+    (side) => {
+      for (const count of [20, 40]) {
+        const positions = Array.from({ length: count }, (_, index) =>
+          getOffstageQueuePosition(side, index, bounds),
+        )
 
-  it('places each queue beyond its matching edge', () => {
-    expect(getOffstageQueuePosition('left', 0, bounds).x).toBeLessThan(-20)
-    expect(getOffstageQueuePosition('right', 0, bounds).x).toBeGreaterThan(20)
-    expect(getOffstageQueuePosition('back', 0, bounds).y).toBeGreaterThan(15)
+        for (const position of positions) {
+          const insideWing = side === 'stageRight'
+            ? position.x - OFFSTAGE_DANCER_RADIUS_FEET >= -30 &&
+              position.x + OFFSTAGE_DANCER_RADIUS_FEET <= -20
+            : position.x - OFFSTAGE_DANCER_RADIUS_FEET >= 20 &&
+              position.x + OFFSTAGE_DANCER_RADIUS_FEET <= 30
+          expect(insideWing).toBe(true)
+          expect(position.y - OFFSTAGE_DANCER_RADIUS_FEET).toBeGreaterThanOrEqual(-15)
+          expect(position.y + OFFSTAGE_DANCER_RADIUS_FEET).toBeLessThanOrEqual(15)
+        }
+
+        for (let first = 0; first < positions.length; first += 1) {
+          for (let second = first + 1; second < positions.length; second += 1) {
+            const dx = positions[first].x - positions[second].x
+            const dy = positions[first].y - positions[second].y
+            expect(Math.hypot(dx, dy)).toBeGreaterThanOrEqual(
+              OFFSTAGE_QUEUE_SPACING_FEET - 1e-10,
+            )
+          }
+        }
+      }
+    },
+  )
+
+  it('maps the dancer-facing sides to opposite screen edges', () => {
+    expect(getOffstageQueuePosition('stageRight', 0, bounds).x).toBeLessThan(-20)
+    expect(getOffstageQueuePosition('stageLeft', 0, bounds).x).toBeGreaterThan(20)
   })
 })

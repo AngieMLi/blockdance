@@ -1,5 +1,8 @@
 import type { OffstageSide, Placement, Position } from './model'
 
+export const OFFSTAGE_DANCER_RADIUS_FEET = 0.72
+export const OFFSTAGE_QUEUE_SPACING_FEET = 2.4
+
 export type StageBounds = {
   widthFeet: number
   depthFeet: number
@@ -30,13 +33,11 @@ export function getDropPlacement(
   }
 
   if (position.x < -halfWidth && position.y >= -halfDepth && position.y <= halfDepth) {
-    return { kind: 'offstage', side: 'left' }
+    // Dancers facing the audience see stage right on screen-left.
+    return { kind: 'offstage', side: 'stageRight' }
   }
   if (position.x > halfWidth && position.y >= -halfDepth && position.y <= halfDepth) {
-    return { kind: 'offstage', side: 'right' }
-  }
-  if (position.y > halfDepth && position.x >= -halfWidth && position.x <= halfWidth) {
-    return { kind: 'offstage', side: 'back' }
+    return { kind: 'offstage', side: 'stageLeft' }
   }
 
   return undefined
@@ -50,23 +51,16 @@ export function getOffstageQueuePosition(
 ): Position {
   const halfWidth = bounds.widthFeet / 2
   const halfDepth = bounds.depthFeet / 2
-  const spacing = 2.4
-
-  if (side === 'left' || side === 'right') {
-    const rows = 5
-    const row = index % rows
-    const column = Math.floor(index / rows)
-    return {
-      x: (side === 'left' ? -1 : 1) * (halfWidth + 1.5 + column * spacing),
-      y: halfDepth - 2.5 - row * spacing,
-    }
-  }
-
-  const columns = Math.max(1, Math.floor(bounds.widthFeet / spacing))
+  const spacing = OFFSTAGE_QUEUE_SPACING_FEET
+  const columns = 4
   const column = index % columns
   const row = Math.floor(index / columns)
+  const x = halfWidth + 1.5 + column * spacing
+  const screenSide = side === 'stageRight' ? -1 : 1
+
   return {
-    x: -halfWidth + spacing / 2 + column * spacing,
-    y: halfDepth + 1.5 + row * spacing,
+    x: screenSide * x,
+    // Reserve the top of each wing for its label, then queue down the wing.
+    y: halfDepth - 4.5 - row * spacing,
   }
 }

@@ -2,7 +2,13 @@ import { useRef, useState } from 'react'
 import type { PointerEvent as ReactPointerEvent } from 'react'
 import type { Dancer, Formation, Placement, Position, Routine } from './core/model'
 import { DEFAULT_STAGE_DEPTH_FEET, DEFAULT_STAGE_WIDTH_FEET } from './core/model'
-import { getDropPlacement, getOffstageQueuePosition, positionToSvgPoint, svgPointToPosition } from './core/stage'
+import {
+  getDropPlacement,
+  getOffstageQueuePosition,
+  OFFSTAGE_DANCER_RADIUS_FEET,
+  positionToSvgPoint,
+  svgPointToPosition,
+} from './core/stage'
 import './App.css'
 
 const dancers: Dancer[] = Array.from({ length: 20 }, (_, index) => ({
@@ -141,13 +147,11 @@ export default function App() {
             <rect x="-30" y="-25" width="60" height="50" className="canvas-background" />
             <rect x="-30" y="-15" width="10" height="30" className="offstage-zone" />
             <rect x="20" y="-15" width="10" height="30" className="offstage-zone" />
-            <rect x="-20" y="-25" width="40" height="10" className="offstage-zone" />
             <rect x="-20" y="-15" width="40" height="30" className="stage-floor" />
             <line x1="0" y1="-15" x2="0" y2="15" className="centre-line" />
             <line x1="-20" y1="0" x2="20" y2="0" className="centre-line" />
-            <text x="-25" y="0" className="zone-label" transform="rotate(-90 -25 0)">LEFT WAITING</text>
-            <text x="25" y="0" className="zone-label" transform="rotate(90 25 0)">RIGHT WAITING</text>
-            <text x="0" y="-21" className="zone-label">BACK WAITING</text>
+            <text x="-25" y="-13.4" className="zone-label">Stage right wing</text>
+            <text x="25" y="-13.4" className="zone-label">Stage left wing</text>
             <text x="0" y="22" className="audience-label">AUDIENCE</text>
 
             {routine.dancers.map((dancer) => {
@@ -164,7 +168,7 @@ export default function App() {
                   <circle
                     cx={point.x}
                     cy={point.y}
-                    r="0.72"
+                    r={OFFSTAGE_DANCER_RADIUS_FEET}
                     fill={dancer.colour}
                     aria-label={dancer.name}
                     role="button"

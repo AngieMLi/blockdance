@@ -21,7 +21,7 @@ see which transitions will fail, without help from me.
 | R12 | Saving | Work survives a refresh, and a routine can be exported and imported as a file |
 | R13 | Undo | The last 20 changes can be undone |
 | R14 | Groups | One formation can hold several shapes, such as a clump in front and a line behind, and each group moves as a unit |
-| R15 | Entrances and exits | A dancer can be offstage in any formation, with a side to enter from or exit to, and playback shows them walking on or off |
+| R15 | Entrances and exits | A dancer can be offstage in any formation, waiting in the stage-left or stage-right wing to enter from or exit to, and playback shows them walking on or off |
 
 ## Quality targets
 
@@ -50,7 +50,7 @@ These are guesses to test with the team, so keep them easy to change.
 - **Routine:** name, BPM, stage width and depth, list of dancers, ordered list of formations
 - **Dancer:** id, name, colour
 - **Formation:** id, name, hold counts, transition counts to the next formation, a placement for each dancer, a list of groups, and which dancers are locked
-- **Placement:** either on stage with a position, or offstage with a side (left, right or back)
+- **Placement:** either on stage with a position, or offstage in the stage-left or stage-right wing
 - **Group:** id, name, shape, and which dancers are in it. Groups help with editing; each dancer's own placement is always the real answer.
 - **Position:** x and y in feet, where (0, 0) is centre stage. Mirroring flips the sign of x.
 
@@ -58,7 +58,7 @@ These are guesses to test with the team, so keep them easy to change.
 
 - **Auto-assign:** the cost of each dancer and spot pair is the squared distance between them. The Hungarian algorithm finds the one-to-one match with the lowest total. Locked dancers and their spots are removed first. It works across all groups by default, or on one group.
 - **Collision check:** dancers move in straight lines at steady speed, so calculate each pair's closest moment directly instead of checking every frame.
-- **Entrances and exits:** someone entering is matched from the side they wait on. Ignore collisions while a dancer is offstage.
+- **Entrances and exits:** someone entering is matched from the stage-left or stage-right wing they wait in. Ignore collisions while a dancer is offstage.
 - **Transition time in seconds:** counts x 60 / BPM
 
 ## V1 chunks
