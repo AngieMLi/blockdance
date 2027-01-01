@@ -7,6 +7,7 @@ import {
   OFFSTAGE_QUEUE_SPACING_FEET,
   positionToSvgPoint,
   svgPointToPosition,
+  tidyWingPlacements,
 } from './stage'
 
 const bounds = { widthFeet: 40, depthFeet: 30 }
@@ -37,10 +38,21 @@ describe('drop placement', () => {
   })
 
   it.each([
-    [{ x: -22, y: 0 }, { kind: 'offstage', side: 'stageRight' }],
-    [{ x: 22, y: 0 }, { kind: 'offstage', side: 'stageLeft' }],
+    [{ x: -22, y: 0 }, { kind: 'offstage', side: 'stageRight', position: { x: -22, y: 0 } }],
+    [{ x: 22, y: 0 }, { kind: 'offstage', side: 'stageLeft', position: { x: 22, y: 0 } }],
   ] as const)('recognizes offstage area %j', (position, expected) => {
     expect(getDropPlacement(position, bounds)).toEqual(expected)
+  })
+
+  it('keeps the full circle inside the wing when a drop is near its outer edge', () => {
+    expect(getDropPlacement({ x: -29.9, y: 14.9 }, bounds)).toEqual({
+      kind: 'offstage',
+      side: 'stageRight',
+      position: {
+        x: -30 + OFFSTAGE_DANCER_RADIUS_FEET,
+        y: 15 - OFFSTAGE_DANCER_RADIUS_FEET,
+      },
+    })
   })
 
   it('rejects drops outside the stage and all offstage areas', () => {
@@ -152,7 +164,7 @@ describe('moveDancers', () => {
     }
   })
 
-  it('moves every selected dancer to the wing where the held dancer lands', () => {
+  it('moves every selected dancer to the wing where the held dancer lands and keeps their shape', () => {
     const result = moveDancers({
       placements: initialPlacements,
       startPositions,
@@ -162,9 +174,102 @@ describe('moveDancers', () => {
       bounds,
     })
 
-    expect(result?.a).toEqual({ kind: 'offstage', side: 'stageRight' })
-    expect(result?.b).toEqual({ kind: 'offstage', side: 'stageRight' })
+    expect(result?.a).toEqual({
+      kind: 'offstage', side: 'stageRight', position: { x: -22.72, y: 0 },
+    })
+    expect(result?.b).toEqual({
+      kind: 'offstage', side: 'stageRight', position: { x: -20.72, y: 0 },
+    })
     expect(result?.c).toEqual(initialPlacements.c)
+  })
+
+  it('allows a group to overlap an existing wing dancer without rearranging it', () => {
+    const placements = {
+      a: initialPlacements.a,
+      b: initialPlacements.b,
+      c: { kind: 'offstage' as const, side: 'stageRight' as const, position: { x: -23, y: 0 } },
+    }
+    const result = moveDancers({
+      placements,
+      startPositions: { a: { x: -22, y: 0 }, b: { x: -20.5, y: 0 } },
+      dancerIds: ['a', 'b'],
+      delta: { x: 0, y: 0 },
+      dropPosition: { x: -22, y: 0 },
+      bounds,
+    })
+
+    expect(result?.c).toEqual(placements.c)
+    expect(result?.a).toEqual({
+      kind: 'offstage', side: 'stageRight', position: { x: -22.22, y: 0 },
+    })
+    expect(result?.b).toEqual({
+      kind: 'offstage', side: 'stageRight', position: { x: -20.72, y: 0 },
+    })
+  })
+
+  it('uses free tidy queue spots only when a group is too wide for the wing', () => {
+    const firstQueueSpot = getOffstageQueuePosition('stageRight', 0, bounds)
+    const placements = {
+      a: initialPlacements.a,
+      b: initialPlacements.b,
+      c: { kind: 'offstage' as const, side: 'stageRight' as const, position: firstQueueSpot },
+    }
+    const result = moveDancers({
+      placements,
+      startPositions: { a: { x: 0, y: 0 }, b: { x: 12, y: 0 } },
+      dancerIds: ['a', 'b'],
+      delta: { x: -22, y: 0 },
+      dropPosition: { x: -22, y: 0 },
+      bounds,
+    })
+
+    expect(result?.c).toEqual(placements.c)
+    expect(result?.a).toEqual({
+      kind: 'offstage', side: 'stageRight',
+      position: getOffstageQueuePosition('stageRight', 1, bounds),
+    })
+    expect(result?.b).toEqual({
+      kind: 'offstage', side: 'stageRight',
+      position: getOffstageQueuePosition('stageRight', 2, bounds),
+    })
+  })
+
+  it('moves one dancer out of a wing without changing the others’ positions', () => {
+    const placements = {
+      a: { kind: 'offstage' as const, side: 'stageRight' as const, position: { x: -24, y: 2 } },
+      b: { kind: 'offstage' as const, side: 'stageRight' as const, position: { x: -26, y: 4 } },
+    }
+    const result = moveDancers({
+      placements,
+      startPositions: { a: placements.a.position },
+      dancerIds: ['a'],
+      delta: { x: 24, y: -2 },
+      dropPosition: { x: 0, y: 0 },
+      bounds,
+    })
+
+    expect(result?.a).toEqual({ kind: 'onstage', position: { x: 0, y: 0 } })
+    expect(result?.b).toEqual(placements.b)
+  })
+
+  it('moves one dancer within a wing without changing the others’ positions', () => {
+    const placements = {
+      a: { kind: 'offstage' as const, side: 'stageRight' as const, position: { x: -24, y: 2 } },
+      b: { kind: 'offstage' as const, side: 'stageRight' as const, position: { x: -26, y: 4 } },
+    }
+    const result = moveDancers({
+      placements,
+      startPositions: { a: placements.a.position },
+      dancerIds: ['a'],
+      delta: { x: 1, y: -1 },
+      dropPosition: { x: -23, y: 1 },
+      bounds,
+    })
+
+    expect(result?.a).toEqual({
+      kind: 'offstage', side: 'stageRight', position: { x: -23, y: 1 },
+    })
+    expect(result?.b).toEqual(placements.b)
   })
 
   it('rejects a group that cannot fit and a drop outside every area', () => {
@@ -187,5 +292,28 @@ describe('moveDancers', () => {
 
     expect(tooWide).toBeUndefined()
     expect(invalidDrop).toBeUndefined()
+  })
+})
+
+describe('tidyWingPlacements', () => {
+  it('keeps dancers in upstage-to-downstage order and leaves the other wing alone', () => {
+    const placements = {
+      downstage: { kind: 'offstage' as const, side: 'stageRight' as const, position: { x: -24, y: 0 } },
+      upstage: { kind: 'offstage' as const, side: 'stageRight' as const, position: { x: -24, y: 8 } },
+      middle: { kind: 'offstage' as const, side: 'stageRight' as const, position: { x: -24, y: 4 } },
+      otherWing: { kind: 'offstage' as const, side: 'stageLeft' as const, position: { x: 24, y: 3 } },
+    }
+    const result = tidyWingPlacements(placements, 'stageRight', bounds)
+
+    expect(result.upstage).toEqual({
+      kind: 'offstage', side: 'stageRight', position: getOffstageQueuePosition('stageRight', 0, bounds),
+    })
+    expect(result.middle).toEqual({
+      kind: 'offstage', side: 'stageRight', position: getOffstageQueuePosition('stageRight', 1, bounds),
+    })
+    expect(result.downstage).toEqual({
+      kind: 'offstage', side: 'stageRight', position: getOffstageQueuePosition('stageRight', 2, bounds),
+    })
+    expect(result.otherWing).toEqual(placements.otherWing)
   })
 })

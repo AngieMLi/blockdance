@@ -9,7 +9,7 @@ export type OffstageSide = 'stageLeft' | 'stageRight'
 
 export type Placement =
   | { kind: 'onstage'; position: Position }
-  | { kind: 'offstage'; side: OffstageSide }
+  | { kind: 'offstage'; side: OffstageSide; position: Position }
 
 export type Dancer = {
   id: string

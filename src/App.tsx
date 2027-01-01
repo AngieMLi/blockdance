@@ -1,13 +1,13 @@
 import { useRef, useState } from 'react'
 import type { KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent } from 'react'
-import type { Dancer, Formation, Placement, Position, Routine } from './core/model'
+import type { Dancer, Formation, OffstageSide, Placement, Position, Routine } from './core/model'
 import { DEFAULT_STAGE_DEPTH_FEET, DEFAULT_STAGE_WIDTH_FEET } from './core/model'
 import {
-  getOffstageQueuePosition,
   moveDancers,
   OFFSTAGE_DANCER_RADIUS_FEET,
   positionToSvgPoint,
   svgPointToPosition,
+  tidyWingPlacements,
 } from './core/stage'
 import './App.css'
 
@@ -60,13 +60,8 @@ const bounds = {
   depthFeet: DEFAULT_STAGE_DEPTH_FEET,
 }
 
-function placementPosition(placement: Placement, dancerId: string, formation: Formation): Position {
-  if (placement.kind === 'onstage') return placement.position
-
-  const queueIndex = Object.entries(formation.placements)
-    .filter(([, candidate]) => candidate.kind === 'offstage' && candidate.side === placement.side)
-    .findIndex(([id]) => id === dancerId)
-  return getOffstageQueuePosition(placement.side, Math.max(0, queueIndex), bounds)
+function placementPosition(placement: Placement): Position {
+  return placement.position
 }
 
 function pointerPosition(
@@ -88,6 +83,15 @@ export default function App() {
   const activeGesture = useRef<ActiveGesture | undefined>(undefined)
   const formation = routine.formations[0]
 
+  function tidyWing(side: OffstageSide) {
+    setRoutine((current) => ({
+      ...current,
+      formations: current.formations.map((item) => item.id === formation.id
+        ? { ...item, placements: tidyWingPlacements(item.placements, side, bounds) }
+        : item),
+    }))
+  }
+
   function startGesture(event: ReactPointerEvent<SVGCircleElement>, dancerId: string) {
     event.preventDefault()
     const startPointerPosition = pointerPosition(svgRef.current, event.clientX, event.clientY)
@@ -97,7 +101,7 @@ export default function App() {
     const dancerIds = selection.has(dancerId) ? [...selection] : [dancerId]
     const startPositions = Object.fromEntries(dancerIds.map((id) => {
       const placement = formation.placements[id]
-      return [id, placementPosition(placement, id, formation)]
+      return [id, placementPosition(placement)]
     })) as Record<string, Position>
 
     activeGesture.current = {
@@ -231,6 +235,10 @@ export default function App() {
       <section className="stage-panel" aria-label="Formation stage">
         <div className="stage-topline">
           <div><strong>Stage</strong><span>40 ft × 30 ft</span></div>
+          <div className="wing-actions">
+            <div><span>Stage right wing</span><button type="button" onClick={() => tidyWing('stageRight')}>Tidy</button></div>
+            <div><span>Stage left wing</span><button type="button" onClick={() => tidyWing('stageLeft')}>Tidy</button></div>
+          </div>
           <span>Drag dancers to place them</span>
         </div>
         <div className="stage-frame">
@@ -260,7 +268,7 @@ export default function App() {
               const placement = formation.placements[dancer.id]
               if (!placement) return null
               const position = preview?.[dancer.id]
-                ?? placementPosition(placement, dancer.id, formation)
+                ?? placementPosition(placement)
               const point = positionToSvgPoint(position)
               const isDragging = preview?.[dancer.id] !== undefined
               const isSelected = selection.has(dancer.id)
