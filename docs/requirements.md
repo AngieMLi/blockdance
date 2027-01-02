@@ -13,7 +13,7 @@ see which transitions will fail, without help from me.
 | R4 | Auto-assign | Every dancer who is on stage gets one spot, and total travel stays low |
 | R5 | Locked dancers | A locked dancer keeps their chosen spot when auto-assign runs |
 | R6 | Symmetry tools | Selected dancers can be mirrored across centre or spaced evenly |
-| R7 | Formation list | Formations can be added, duplicated, reordered and deleted |
+| R7 | Formation list | Adding a formation copies the current one, inserts it after the current one and opens it. Formations can be renamed, reordered and deleted; the last one cannot be deleted. |
 | R8 | Timing | The routine has a BPM; each formation has hold counts and transition counts |
 | R9 | Playback | Everyone moves at once, at the speed the counts allow |
 | R10 | Collision warning | Pairs that pass closer than a set distance are named and highlighted |
@@ -71,7 +71,7 @@ These are guesses to test with the team, so keep them easy to change.
 | 1 | Data model, stage, dragging and offstage areas | 20 dots drag freely, and can be dragged offstage and back |
 | 2 | Roster, formation list, saving, undo | A three-formation routine survives a refresh |
 | 3 | Groups, presets, mirror, even spacing | 20 dancers form any preset in one click, or split into a front clump and a back line |
-| 4 | Auto-assign and locks | Tests pass, including locked dancers and dancers entering from offstage |
+| 4 | Auto-assign and locks | Tests pass, including locked dancers and dancers entering from offstage. Tidy should order a wing by the next formation, or by the previous one if dancers don't come back on. |
 | 5 | BPM, counts and playback | Transitions last exactly as long as the counts say, including entrances and exits |
 | 6 | Collision and time warnings | Known crash and near-miss tests pass |
 | 7 | Team trial and fixes | Three people block a real formation while I watch |

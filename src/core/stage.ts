@@ -263,12 +263,12 @@ function getWingCenterBounds(
   }
 }
 
-function getFreeQueuePositions(
+export function getFreeQueuePositions(
   side: OffstageSide,
   count: number,
   occupiedPositions: Position[],
   bounds: StageBounds,
-  dancerRadius: number,
+  dancerRadius = OFFSTAGE_DANCER_RADIUS_FEET,
 ): Position[] | undefined {
   const wingEdges = getWingCenterBounds(side, bounds, dancerRadius)
   const positions: Position[] = []
