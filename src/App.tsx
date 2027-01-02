@@ -1,4 +1,4 @@
-import { useReducer, useRef, useState } from 'react'
+import { useEffect, useReducer, useRef, useState } from 'react'
 import type {
   FormEvent as ReactFormEvent,
   KeyboardEvent as ReactKeyboardEvent,
@@ -7,6 +7,9 @@ import type {
 import type { Dancer, Formation, OffstageSide, Placement, Position, Routine } from './core/model'
 import { DEFAULT_STAGE_DEPTH_FEET, DEFAULT_STAGE_WIDTH_FEET } from './core/model'
 import { parsePastedNames, routineReducer } from './core/routine'
+import { createHistory, recordChange, redo, undo } from './core/history'
+import type { RoutineHistory } from './core/history'
+import { parseRoutineFile, serializeRoutine } from './core/routineFile'
 import {
   OFFSTAGE_DANCER_RADIUS_FEET,
   positionToSvgPoint,
@@ -41,6 +44,35 @@ const sampleRoutine: Routine = {
   stageDepthFeet: DEFAULT_STAGE_DEPTH_FEET,
   dancers,
   formations: [sampleFormation],
+}
+
+const STORAGE_KEY = 'blockdance.routine.v1'
+const DAMAGED_STORAGE_KEY = 'blockdance.damaged-routine.v1'
+const emptyRoutine = (): Routine => ({
+  name: 'Untitled routine', stageWidthFeet: DEFAULT_STAGE_WIDTH_FEET,
+  stageDepthFeet: DEFAULT_STAGE_DEPTH_FEET, dancers: [],
+  formations: [{ id: crypto.randomUUID(), name: 'Formation 1', placements: {} }],
+})
+
+function loadRoutine(): { routine: Routine; damaged: boolean; error?: string } {
+  try {
+    const saved = localStorage.getItem(STORAGE_KEY)
+    if (saved === null) return { routine: sampleRoutine, damaged: false }
+    const routine = parseRoutineFile(saved)
+    if (routine) return { routine, damaged: false }
+    try { localStorage.setItem(DAMAGED_STORAGE_KEY, saved) } catch { /* Preserve the original key if backup storage also fails. */ }
+    return { routine: sampleRoutine, damaged: true, error: 'Saved routine was damaged. A copy was kept in browser storage; the saved data has not been overwritten.' }
+  } catch {
+    return { routine: sampleRoutine, damaged: false, error: 'Could not read the saved routine from browser storage.' }
+  }
+}
+
+type HistoryAction = { type: 'edit'; action: Parameters<typeof routineReducer>[1] } | { type: 'replace'; routine: Routine } | { type: 'undo' } | { type: 'redo' }
+function historyReducer(state: RoutineHistory, action: HistoryAction): RoutineHistory {
+  if (action.type === 'edit') return recordChange(state, routineReducer(state.present, action.action))
+  if (action.type === 'replace') return recordChange(state, action.routine)
+  if (action.type === 'undo') return undo(state)
+  return redo(state)
 }
 
 type ActiveGesture = {
@@ -82,15 +114,85 @@ function pointerPosition(
 }
 
 export default function App() {
-  const [routine, dispatch] = useReducer(routineReducer, sampleRoutine)
-  const [openFormationId, setOpenFormationId] = useState(sampleFormation.id)
+  const [loaded] = useState(loadRoutine)
+  const [history, dispatchHistory] = useReducer(historyReducer, loaded.routine, createHistory)
+  const routine = history.present
+  const dispatch = (action: Parameters<typeof routineReducer>[1]) => dispatchHistory({ type: 'edit', action })
+  const [openFormationId, setOpenFormationId] = useState(() => loaded.routine.formations[0].id)
   const [selection, setSelection] = useState<Set<string>>(() => new Set())
   const [preview, setPreview] = useState<DragPreview>()
   const [newDancerName, setNewDancerName] = useState('')
   const [pastedNames, setPastedNames] = useState('')
   const svgRef = useRef<SVGSVGElement>(null)
   const activeGesture = useRef<ActiveGesture | undefined>(undefined)
+  const previousFormations = useRef(routine.formations)
+  const [message, setMessage] = useState(loaded.error ?? '')
+  const importInput = useRef<HTMLInputElement>(null)
   const formation = routine.formations.find((item) => item.id === openFormationId) ?? routine.formations[0]
+
+  useEffect(() => {
+    if (loaded.damaged && history.past.length === 0) return
+    try {
+      localStorage.setItem(STORAGE_KEY, serializeRoutine(routine))
+      setMessage((current) => current.startsWith('Could not save') ? '' : current)
+    } catch {
+      setMessage('Could not save this routine in browser storage. Export a JSON copy to keep it safe.')
+    }
+  }, [routine, loaded.damaged, history.past.length])
+
+  useEffect(() => {
+    const previous = previousFormations.current
+    if (!routine.formations.some((item) => item.id === openFormationId)) {
+      const oldIndex = Math.max(0, previous.findIndex((item) => item.id === openFormationId))
+      const nearest = routine.formations[Math.min(oldIndex, routine.formations.length - 1)] ?? routine.formations[0]
+      if (nearest) setOpenFormationId(nearest.id)
+      setSelection(new Set())
+    }
+    previousFormations.current = routine.formations
+  }, [routine.formations, openFormationId])
+
+  useEffect(() => {
+    function handleHistoryKeys(event: KeyboardEvent) {
+      if (!(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== 'z') return
+      const target = event.target
+      if (target instanceof HTMLElement && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))) return
+      event.preventDefault()
+      dispatchHistory({ type: event.shiftKey ? 'redo' : 'undo' })
+    }
+    window.addEventListener('keydown', handleHistoryKeys)
+    return () => window.removeEventListener('keydown', handleHistoryKeys)
+  }, [])
+
+  function exportRoutine() {
+    const blob = new Blob([serializeRoutine(routine)], { type: 'application/json' })
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = `${routine.name.trim().replace(/[^\w-]+/g, '-') || 'routine'}.json`
+    link.click()
+    URL.revokeObjectURL(url)
+  }
+
+  async function importRoutine(file?: File) {
+    if (!file) return
+    let imported: Routine | undefined
+    try { imported = parseRoutineFile(await file.text()) } catch { imported = undefined }
+    if (!imported) { setMessage('That file is not a valid BlockDance routine. Your current routine is unchanged.'); return }
+    if (!window.confirm('Replace the current routine with this imported routine?')) return
+    dispatchHistory({ type: 'replace', routine: imported })
+    setOpenFormationId(imported.formations[0].id)
+    setSelection(new Set())
+    setMessage('Routine imported.')
+    if (importInput.current) importInput.current.value = ''
+  }
+
+  function startNewRoutine() {
+    if (!window.confirm('Start a new routine? This replaces the current routine.')) return
+    const next = emptyRoutine()
+    dispatchHistory({ type: 'replace', routine: next })
+    setOpenFormationId(next.formations[0].id)
+    setSelection(new Set())
+  }
 
   function tidyWing(side: OffstageSide) {
     dispatch({ type: 'tidyWing', formationId: formation.id, side })
@@ -284,8 +386,19 @@ export default function App() {
           <p className="eyebrow">FORMATION PLANNER</p>
           <h1>BlockDance</h1>
         </div>
-        <div className="formation-name">{formation.name}<span>{routine.dancers.length} dancers</span></div>
+        <div className="header-actions">
+          <div className="formation-name">{formation.name}<span>{routine.dancers.length} dancers</span></div>
+          <div className="routine-actions">
+            <button type="button" disabled={!history.past.length} onClick={() => dispatchHistory({ type: 'undo' })}>Undo</button>
+            <button type="button" disabled={!history.future.length} onClick={() => dispatchHistory({ type: 'redo' })}>Redo</button>
+            <button type="button" onClick={startNewRoutine}>New routine</button>
+            <button type="button" onClick={exportRoutine}>Export JSON</button>
+            <button type="button" onClick={() => importInput.current?.click()}>Import JSON</button>
+            <input ref={importInput} type="file" accept="application/json,.json" hidden onChange={(event) => void importRoutine(event.currentTarget.files?.[0])} />
+          </div>
+        </div>
       </header>
+      {message && <p className="app-message" role="status">{message}</p>}
 
       <div className="editor-layout">
         <aside className="editor-sidebar">
@@ -324,6 +437,7 @@ export default function App() {
                 <li key={dancer.id}>
                   <span className="roster-swatch" style={{ backgroundColor: dancer.colour }} />
                   <input
+                    key={`${dancer.id}:${dancer.name}`}
                     aria-label={`Rename ${dancer.name}`}
                     defaultValue={dancer.name}
                     onBlur={(event) => {
@@ -366,6 +480,7 @@ export default function App() {
                     {index + 1}
                   </button>
                   <input
+                    key={`${item.id}:${item.name}`}
                     aria-label={`Rename formation ${item.name}`}
                     defaultValue={item.name}
                     onBlur={(event) => {
