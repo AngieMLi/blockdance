@@ -98,6 +98,8 @@ function placementPosition(placement: Placement): Position {
 function getInitials(name: string): string {
   const words = name.trim().split(/\s+/).filter(Boolean)
   if (words.length === 0) return '?'
+  const number = words.find((word) => /^\d+$/.test(word))
+  if (number) return number
   if (words.length === 1) return words[0][0].toLocaleUpperCase()
   return `${words[0][0]}${words[words.length - 1][0]}`.toLocaleUpperCase()
 }
@@ -127,6 +129,7 @@ export default function App() {
   const activeGesture = useRef<ActiveGesture | undefined>(undefined)
   const previousFormations = useRef(routine.formations)
   const [message, setMessage] = useState(loaded.error ?? '')
+  const [savedMessagePhase, setSavedMessagePhase] = useState<'hidden' | 'shown' | 'fading'>('hidden')
   const importInput = useRef<HTMLInputElement>(null)
   const formation = routine.formations.find((item) => item.id === openFormationId) ?? routine.formations[0]
 
@@ -134,11 +137,25 @@ export default function App() {
     if (loaded.damaged && history.past.length === 0) return
     try {
       localStorage.setItem(STORAGE_KEY, serializeRoutine(routine))
-      setMessage((current) => current.startsWith('Could not save') ? '' : current)
+      setMessage('Saved in this browser')
+      setSavedMessagePhase('shown')
     } catch {
       setMessage('Could not save this routine in browser storage. Export a JSON copy to keep it safe.')
+      setSavedMessagePhase('hidden')
     }
   }, [routine, loaded.damaged, history.past.length])
+
+  useEffect(() => {
+    if (savedMessagePhase !== 'shown') return
+    const fadeTimeout = window.setTimeout(() => setSavedMessagePhase('fading'), 4000)
+    return () => window.clearTimeout(fadeTimeout)
+  }, [savedMessagePhase, routine])
+
+  useEffect(() => {
+    if (savedMessagePhase !== 'fading') return
+    const hideTimeout = window.setTimeout(() => setSavedMessagePhase('hidden'), 500)
+    return () => window.clearTimeout(hideTimeout)
+  }, [savedMessagePhase])
 
   useEffect(() => {
     const previous = previousFormations.current
@@ -394,11 +411,13 @@ export default function App() {
             <button type="button" onClick={startNewRoutine}>New routine</button>
             <button type="button" onClick={exportRoutine}>Export JSON</button>
             <button type="button" onClick={() => importInput.current?.click()}>Import JSON</button>
+            {message && (message.startsWith('Could not save') || savedMessagePhase !== 'hidden' || !message.startsWith('Saved in this browser')) && (
+              <span className={`${message.startsWith('Could not save') ? 'save-status is-error' : 'save-status'}${savedMessagePhase === 'fading' ? ' is-fading' : ''}`} role="status">{message}</span>
+            )}
             <input ref={importInput} type="file" accept="application/json,.json" hidden onChange={(event) => void importRoutine(event.currentTarget.files?.[0])} />
           </div>
         </div>
       </header>
-      {message && <p className="app-message" role="status">{message}</p>}
 
       <div className="editor-layout">
         <aside className="editor-sidebar">
@@ -538,7 +557,7 @@ export default function App() {
             <svg
               ref={svgRef}
               className="stage-svg"
-              viewBox="-30 -25 60 50" // starting from (-30, -25), make visible area 60 wide and 50 tall => 60/50 = 6/5 aspect ratio
+              viewBox="-30 -15 60 30"
               role="application"
               aria-label="Dance stage with offstage waiting areas"
               onPointerDown={clearSelectionOnEmptyPointer}
@@ -555,7 +574,6 @@ export default function App() {
               <line x1="-20" y1="0" x2="20" y2="0" className="centre-line" />
               <text x="-25" y="-13.4" className="zone-label">Stage right wing</text>
               <text x="25" y="-13.4" className="zone-label">Stage left wing</text>
-              <text x="0" y="22" className="audience-label">AUDIENCE</text>
 
               {routine.dancers.map((dancer) => {
                 const placement = formation.placements[dancer.id]
